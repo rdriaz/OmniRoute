@@ -13,9 +13,10 @@ import {
 } from "@/shared/constants/providers";
 import { getModelsByProviderId } from "@/shared/constants/models";
 import { providerHasServiceKind } from "@/lib/providers/serviceKindIndex";
-import { compareTr, matchesSearch } from "@/shared/utils/turkishText";
+import { compareTr, matchesAnyToken, matchesSearch } from "@/shared/utils/turkishText";
 import { fetchWithTimeout } from "@/shared/utils/fetchTimeout";
 import type { ProviderDisplayMode } from "./providerPageStorage";
+import { isFeaturedProviderId } from "./featuredProviders";
 
 export interface ProviderStatsSnapshot {
   total?: number;
@@ -69,9 +70,54 @@ export function shouldShowFirstProviderHint(
   return connectionCount === 0 && !searchQuery?.trim();
 }
 
+export function syncSearchToUrl(searchQuery: string): void {
+  if (typeof window === "undefined") return;
+
+  const url = new URL(window.location.href);
+  const currentSearch = url.searchParams.get("search") || "";
+
+  if (searchQuery.trim()) {
+    if (currentSearch !== searchQuery) {
+      url.searchParams.set("search", searchQuery);
+      window.history.replaceState(window.history.state, "", url.toString());
+    }
+  } else if (url.searchParams.has("search")) {
+    url.searchParams.delete("search");
+    window.history.replaceState(window.history.state, "", url.toString());
+  }
+}
+
+export function shouldShowProviderSection(
+  category: string,
+  activeCategory: string | null,
+  showFreeOnly: boolean
+): boolean {
+  if (showFreeOnly) return category === "free";
+  if (activeCategory) return activeCategory === category;
+
+  // Free and Web Fetch are cross-cutting views assembled from providers that
+  // already belong to a primary section. Rendering them in the default view
+  // duplicates cards; they remain available through their summary filters.
+  return category !== "free" && category !== "webfetch";
+}
+
 type ProviderRecord<TProvider = Record<string, unknown>> = Record<string, TProvider>;
 
-const OAUTH_CARD_API_KEY_CONNECTION_PROVIDER_IDS = new Set(["kiro", "amazon-q"]);
+const OAUTH_CARD_API_KEY_CONNECTION_PROVIDER_IDS = new Set(["kiro", "amazon-q", "kimi-coding"]);
+
+const PROVIDER_CONNECTION_ALIASES: Record<string, readonly string[]> = {
+  alibaba: ["alibaba-cn"],
+  "kimi-coding": ["kimi-coding-apikey"],
+};
+
+export function connectionBelongsToProviderPage(
+  connectionProvider: string | null | undefined,
+  providerId: string
+): boolean {
+  if (!connectionProvider) return false;
+  if (connectionProvider === providerId) return true;
+  return PROVIDER_CONNECTION_ALIASES[providerId]?.includes(connectionProvider) === true;
+}
 
 /**
  * Whether a provider connection should be counted on a provider card rendered in
@@ -85,7 +131,7 @@ export function connectionMatchesProviderCard(
   providerId: string,
   cardAuthType: "oauth" | "free" | "apikey"
 ): boolean {
-  if (!conn || conn.provider !== providerId) return false;
+  if (!conn || !connectionBelongsToProviderPage(conn.provider, providerId)) return false;
   if (cardAuthType === "free") return true;
   if (
     supportsApiKeyOnFreeProvider(providerId) ||
@@ -117,19 +163,41 @@ export function sortProviderEntriesByName<TProvider>(
   });
 }
 
+/**
+ * Sort provider entries alphabetically (via `sortProviderEntriesByName`), then
+ * stable-pin any `FEATURED_PROVIDER_IDS` member first — featured entries keep
+ * their alphabetical order among themselves, followed by the rest in
+ * alphabetical order. Presentation-only (see `featuredProviders.ts`): this must
+ * never influence routing/fallback order, only how the dashboard's provider
+ * category grids are sorted.
+ */
+export function sortProviderEntriesFeaturedFirst<TProvider>(
+  entries: ProviderEntry<TProvider>[]
+): ProviderEntry<TProvider>[] {
+  const sorted = sortProviderEntriesByName(entries);
+  const featured: ProviderEntry<TProvider>[] = [];
+  const rest: ProviderEntry<TProvider>[] = [];
+  for (const entry of sorted) {
+    (isFeaturedProviderId(entry.providerId) ? featured : rest).push(entry);
+  }
+  return [...featured, ...rest];
+}
+
 export function buildProviderEntries<TProvider = Record<string, unknown>>(
   providers: ProviderRecord<TProvider>,
   displayAuthType: ProviderEntry["displayAuthType"],
   toggleAuthType: ProviderEntry["toggleAuthType"],
   getProviderStats: GetProviderStats
 ): ProviderEntry<TProvider>[] {
-  return Object.entries(providers).map(([providerId, provider]) => ({
-    providerId,
-    provider,
-    stats: getProviderStats(providerId, toggleAuthType),
-    displayAuthType,
-    toggleAuthType,
-  }));
+  return Object.entries(providers)
+    .filter(([, provider]) => !(provider as Record<string, unknown>).hiddenFromDashboard)
+    .map(([providerId, provider]) => ({
+      providerId,
+      provider,
+      stats: getProviderStats(providerId, toggleAuthType),
+      displayAuthType,
+      toggleAuthType,
+    }));
 }
 
 export function buildMergedOAuthProviderEntries<TProvider = Record<string, unknown>>(
@@ -274,8 +342,8 @@ export function filterConfiguredProviderEntries<TProvider>(
     filtered = filtered.filter((entry) => {
       const provider = entry.provider as Record<string, unknown>;
       return (
-        matchesSearch(String(provider.name || ""), searchQuery) ||
-        matchesSearch(entry.providerId, searchQuery)
+        matchesAnyToken(String(provider.name || ""), searchQuery) ||
+        matchesAnyToken(entry.providerId, searchQuery)
       );
     });
   }
@@ -288,7 +356,7 @@ export function filterConfiguredProviderEntries<TProvider>(
     });
   }
 
-  return sortProviderEntriesByName(filtered);
+  return sortProviderEntriesFeaturedFirst(filtered);
 }
 
 function pushUniqueProviderEntry<TProvider>(

@@ -26,7 +26,9 @@ import { useTranslations } from "next-intl";
 import { useNotificationStore } from "@/store/notificationStore";
 import { isClaudeCodeCompatibleProvider } from "@/shared/constants/providers";
 import type { ConnectionRowConnection } from "../components/ConnectionRow";
+import { connectionBelongsToProviderPage } from "../../providerPageUtils";
 import { normalizeCodexLimitPolicy } from "../providerPageHelpers";
+import { useProviderQuotaVisibility } from "./useProviderQuotaVisibility";
 import { useReorderByAvailability } from "./useReorderByAvailability";
 import {
   useConnectionDeleteConfirm,
@@ -60,6 +62,7 @@ export interface UseProviderConnectionsReturn {
   batchDeleteConfirmOpen: boolean;
   healthFilter: string;
   page: number;
+  accountSearch: string;
   distributingProxies: boolean;
   proxyConfig: any;
   connProxyMap: Record<string, { proxy: any; level: string } | null>;
@@ -69,13 +72,13 @@ export interface UseProviderConnectionsReturn {
   // Setters (minimal surface for UI)
   setPage: (p: number) => void;
   setHealthFilter: (f: string) => void;
+  setAccountSearch: (q: string) => void;
   setSelectedIds: (updater: Set<string> | ((prev: Set<string>) => Set<string>)) => void;
   setBatchDeleteConfirmOpen: (open: boolean) => void;
   setBatchTestResults: (r: BatchTestResults) => void;
   setConnections: (
     updater:
-      | ConnectionRowConnection[]
-      | ((prev: ConnectionRowConnection[]) => ConnectionRowConnection[])
+      ConnectionRowConnection[] | ((prev: ConnectionRowConnection[]) => ConnectionRowConnection[])
   ) => void;
   setProviderNode: (node: any) => void;
 
@@ -87,6 +90,7 @@ export interface UseProviderConnectionsReturn {
   deleteConfirm: ConnectionDeleteConfirmState;
   handleUpdateConnectionStatus: (id: string, isActive: boolean) => Promise<void>;
   handleToggleRateLimit: (connectionId: string, enabled: boolean) => Promise<void>;
+  handleToggleQuotaVisibility: (connectionId: string, visible: boolean) => Promise<void>;
   handleToggleClaudeExtraUsage: (connectionId: string, enabled: boolean) => Promise<void>;
   handleToggleCodexLimit: (connectionId: string, field: string, enabled: boolean) => Promise<void>;
   handleToggleCliproxyapiMode: (connectionId: string, enabled: boolean) => Promise<void>;
@@ -135,6 +139,7 @@ export function useProviderConnections(
 
   // ── core state ──────────────────────────────────────────────────────────
   const [connections, setConnections] = useState<ConnectionRowConnection[]>([]);
+  const handleToggleQuotaVisibility = useProviderQuotaVisibility(setConnections, notify, t);
   const [providerNode, setProviderNode] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
@@ -153,6 +158,14 @@ export function useProviderConnections(
   // ── filter / pagination state ───────────────────────────────────────────
   const [healthFilter, setHealthFilter] = useState<string>("all");
   const [page, setPage] = useState(0);
+  // #7937 — account search across the full in-memory connection list. Resets
+  // pagination to page 0 whenever the query text changes (mirrors the
+  // existing setPage(0) on health-filter pill click).
+  const [accountSearch, setAccountSearchRaw] = useState<string>("");
+  const setAccountSearch = useCallback((query: string) => {
+    setAccountSearchRaw(query);
+    setPage(0);
+  }, []);
 
   // ── proxy state ─────────────────────────────────────────────────────────
   const [distributingProxies, setDistributingProxies] = useState(false);
@@ -193,8 +206,8 @@ export function useProviderConnections(
       const connectionsData = await connectionsRes.json();
       const nodesData = await nodesRes.json();
       if (connectionsRes.ok) {
-        const filtered = (connectionsData.connections || []).filter(
-          (c: any) => c.provider === providerId
+        const filtered = (connectionsData.connections || []).filter((c: any) =>
+          connectionBelongsToProviderPage(c.provider, providerId)
         );
         setConnections(filtered);
       }
@@ -870,6 +883,7 @@ export function useProviderConnections(
     batchDeleteConfirmOpen,
     healthFilter,
     page,
+    accountSearch,
     distributingProxies,
     proxyConfig,
     connProxyMap,
@@ -880,6 +894,7 @@ export function useProviderConnections(
     // Setters
     setPage,
     setHealthFilter,
+    setAccountSearch,
     setSelectedIds,
     setBatchDeleteConfirmOpen,
     setBatchTestResults,
@@ -894,6 +909,7 @@ export function useProviderConnections(
     deleteConfirm,
     handleUpdateConnectionStatus,
     handleToggleRateLimit,
+    handleToggleQuotaVisibility,
     handleToggleClaudeExtraUsage,
     handleToggleCodexLimit,
     handleToggleCliproxyapiMode,

@@ -11,6 +11,7 @@ export interface ProviderRiskNoticeFields {
 }
 
 import { NOAUTH_PROVIDERS } from "./providers/noauth";
+export { supportsNoAuthProviderProxy } from "./providers/noauth";
 import { OAUTH_PROVIDERS } from "./providers/oauth";
 import { WEB_COOKIE_PROVIDERS, resolveWebProviderHost } from "./providers/web-cookie";
 export { resolveWebProviderHost };
@@ -31,6 +32,7 @@ export const FREE_APIKEY_PROVIDER_IDS = new Set([
   "qoder",
   "mimocode",
   "opencode",
+  "dahl",
   // codebuddy-cn is OAuth-primary but the Tencent gateway also accepts a direct
   // API key (Authorization: Bearer). Admit it through the same managed-provider
   // gate so POST /api/providers accepts the dual-auth shape.
@@ -436,9 +438,23 @@ export const USAGE_SUPPORTED_PROVIDERS = [
   "nanogpt",
   "deepseek",
   "xiaomi-mimo",
+  "xiaomi-mimo-token-plan",
   "vertex",
   "vertex-partner",
   "codebuddy-cn",
+  // PromptQL playground credits (getCreditSummary → USD micros)
+  "promptql",
+  "pql",
+  // Adobe Firefly web (cookie/JWT as apikey) — GET firefly.adobe.io/v1/credits/balance
+  "adobe-firefly",
+  "firefly",
+  "hyperagent",
+  "ha",
+  // xAI OAuth (Grok) weekly quota (id + public alias, same pattern as ha/agy)
+  "xai-oauth",
+  "xao",
+  // Firecrawl team credits (GET /v2/team/credit-usage)
+  "firecrawl",
 ];
 
 // ── Zod validation at module load (Phase 7.2) ──
